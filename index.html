@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>智慧水务数据看板</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <style>
+    :root {
+      --bg: #f0f2f5;
+      --sidebar-bg: #001529;
+      --sidebar-width: 220px;
+      --header-height: 56px;
+      --primary: #1890ff;
+      --success: #52c41a;
+      --warning: #faad14;
+      --danger: #ff4d4f;
+      --card-bg: #fff;
+      --text: #333;
+      --text-secondary: #666;
+      --border: #f0f0f0;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* ===== Sidebar ===== */
+    .sidebar {
+      width: var(--sidebar-width);
+      background: var(--sidebar-bg);
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      position: fixed;
+      top: 0; left: 0; bottom: 0;
+      z-index: 100;
+      overflow-y: auto;
+    }
+    .sidebar-logo {
+      height: var(--header-height);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; font-weight: 700; letter-spacing: 1px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      color: #fff;
+    }
+    .sidebar-logo span { color: var(--primary); margin-right: 4px; }
+    .sidebar-nav { padding: 12px 0; flex: 1; }
+    .nav-item {
+      display: flex; align-items: center;
+      padding: 12px 24px; color: rgba(255,255,255,0.65); cursor: pointer;
+      transition: all .2s; font-size: 14px; border-left: 3px solid transparent;
+    }
+    .nav-item:hover { color: #fff; background: rgba(255,255,255,0.06); }
+    .nav-item.active { color: #fff; background: var(--primary); border-left-color: #fff; }
+    .nav-item .icon { width: 18px; margin-right: 10px; text-align: center; }
+
+    /* ===== Main ===== */
+    .main {
+      margin-left: var(--sidebar-width);
+      flex: 1;
+      padding: 20px 24px;
+    }
+    .header {
+      height: var(--header-height);
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 20px;
+    }
+    .header h2 { font-size: 20px; font-weight: 600; }
+    .header-time { color: var(--text-secondary); font-size: 13px; }
+
+    /* ===== Stats Cards ===== */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .stat-card {
+      background: var(--card-bg);
+      border-radius: 8px;
+      padding: 20px 24px;
+      display: flex; align-items: center; justify-content: space-between;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+      transition: box-shadow .2s;
+    }
+    .stat-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    .stat-info h3 { font-size: 28px; font-weight: 700; line-height: 1.2; }
+    .stat-info p { color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
+    .stat-icon {
+      width: 52px; height: 52px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px;
+    }
+    .stat-icon.blue { background: #e6f7ff; color: var(--primary); }
+    .stat-icon.green { background: #f6ffed; color: var(--success); }
+    .stat-icon.orange { background: #fff7e6; color: var(--warning); }
+    .stat-icon.red { background: #fff2f0; color: var(--danger); }
+    .stat-trend { font-size: 12px; margin-top: 6px; }
+    .stat-trend.up { color: var(--success); }
+    .stat-trend.down { color: var(--danger); }
+
+    /* ===== Charts ===== */
+    .charts-row {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .chart-card {
+      background: var(--card-bg);
+      border-radius: 8px;
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    .chart-card h3 {
+      font-size: 15px; font-weight: 600; margin-bottom: 12px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .chart { width: 100%; height: 320px; }
+
+    /* ===== Table ===== */
+    .table-card {
+      background: var(--card-bg);
+      border-radius: 8px;
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    .table-card h3 {
+      font-size: 15px; font-weight: 600; margin-bottom: 12px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; }
+    th { background: #fafafa; color: var(--text-secondary); font-weight: 500; }
+    td { border-bottom: 1px solid var(--border); }
+    tr:hover td { background: #fafafa; }
+    .badge {
+      display: inline-block; padding: 2px 10px; border-radius: 10px;
+      font-size: 12px; font-weight: 500;
+    }
+    .badge.warn { background: #fff7e6; color: #d48806; }
+    .badge.info { background: #e6f7ff; color: #096dd9; }
+    .badge.danger { background: #fff2f0; color: #cf1322; }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 1200px) {
+      .stats-row { grid-template-columns: repeat(2, 1fr); }
+      .charts-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-logo"><span>●</span> 智慧水务</div>
+    <nav class="sidebar-nav">
+      <div class="nav-item active"><span class="icon">📊</span> 数据看板</div>
+      <div class="nav-item"><span class="icon">💧</span> 供水监测</div>
+      <div class="nav-item"><span class="icon">🌊</span> 排水监测</div>
+      <div class="nav-item"><span class="icon">🏞️</span> 水环境监测</div>
+      <div class="nav-item"><span class="icon">⚠️</span> 告警中心</div>
+      <div class="nav-item"><span class="icon">📋</span> 报表管理</div>
+    </nav>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="main">
+
+    <!-- Header -->
+    <div class="header">
+      <h2>实时数据看板</h2>
+      <span class="header-time" id="currentTime"></span>
+    </div>
+
+    <!-- Stats Cards -->
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-info">
+          <p>监测点总数</p>
+          <h3 id="totalPoints">1,286</h3>
+          <div class="stat-trend up">▲ 12 较上月</div>
+        </div>
+        <div class="stat-icon blue">📍</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-info">
+          <p>水质达标率</p>
+          <h3>98.6<span style="font-size:16px;font-weight:400;">%</span></h3>
+          <div class="stat-trend up">▲ 0.8% 较上月</div>
+        </div>
+        <div class="stat-icon green">✓</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-info">
+          <p>日供水量</p>
+          <h3>58.3<span style="font-size:16px;font-weight:400;"> 万m³</span></h3>
+          <div class="stat-trend down">▼ 3.2% 较昨日</div>
+        </div>
+        <div class="stat-icon orange">💧</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-info">
+          <p>告警事件</p>
+          <h3>7</h3>
+          <div class="stat-trend down">▼ 5 较昨日</div>
+        </div>
+        <div class="stat-icon red">🔔</div>
+      </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="charts-row">
+      <div class="chart-card">
+        <h3>供水 / 排水 流量趋势 (近24h)</h3>
+        <div class="chart" id="lineChart"></div>
+      </div>
+      <div class="chart-card">
+        <h3>分区水质达标率</h3>
+        <div class="chart" id="pieChart"></div>
+      </div>
+    </div>
+
+    <!-- Alert Table -->
+    <div class="table-card">
+      <h3>实时告警事件</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>时间</th>
+            <th>区域</th>
+            <th>监测点</th>
+            <th>告警类型</th>
+            <th>当前值</th>
+            <th>级别</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>14:32:15</td>
+            <td>城东区</td>
+            <td>排水泵站 #03</td>
+            <td>液位超限</td>
+            <td>3.2m</td>
+            <td><span class="badge warn">预警</span></td>
+          </tr>
+          <tr>
+            <td>13:45:08</td>
+            <td>高新区</td>
+            <td>水质监测 #07</td>
+            <td>余氯偏低</td>
+            <td>0.03mg/L</td>
+            <td><span class="badge danger">告警</span></td>
+          </tr>
+          <tr>
+            <td>12:18:32</td>
+            <td>老城区</td>
+            <td>供水管网 #12</td>
+            <td>压力异常</td>
+            <td>0.12MPa</td>
+            <td><span class="badge warn">预警</span></td>
+          </tr>
+          <tr>
+            <td>11:05:41</td>
+            <td>城北区</td>
+            <td>排口监测 #05</td>
+            <td>COD 超标</td>
+            <td>52mg/L</td>
+            <td><span class="badge danger">告警</span></td>
+          </tr>
+          <tr>
+            <td>09:52:19</td>
+            <td>城南区</td>
+            <td>水厂出水 #01</td>
+            <td>浊度偏高</td>
+            <td>1.8NTU</td>
+            <td><span class="badge info">提示</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+  </main>
+
+<script>
+// === 实时时间 ===
+function updateTime() {
+  const now = new Date();
+  document.getElementById('currentTime').textContent =
+    now.toLocaleDateString('zh-CN', { year:'numeric', month:'long', day:'numeric', weekday:'long' }) +
+    ' ' + now.toLocaleTimeString('zh-CN');
+}
+updateTime();
+setInterval(updateTime, 1000);
+
+// === 流量曲线 ===
+(function() {
+  var chart = echarts.init(document.getElementById('lineChart'));
+  // 最近24小时
+  var hours = [];
+  for (var i = 0; i < 24; i++) { hours.push((i < 10 ? '0' : '') + i + ':00'); }
+  var supplyData = [4.2,3.8,3.5,3.3,3.1,3.0,3.2,4.0,5.2,5.8,6.1,6.3,6.0,5.7,5.5,5.8,6.2,6.5,6.1,5.5,5.0,4.6,4.4,4.3];
+  var drainData  = [2.1,1.9,1.7,1.6,1.5,1.4,1.6,2.0,2.6,2.9,3.1,3.2,3.0,2.8,2.7,2.9,3.1,3.3,3.0,2.7,2.5,2.3,2.2,2.1];
+
+  var option = {
+    tooltip: { trigger: 'axis' },
+    legend: { bottom: 0, data: ['供水量 (万m³/h)', '排水量 (万m³/h)'] },
+    grid: { left: 50, right: 25, top: 15, bottom: 52 },
+    xAxis: { type: 'category', data: hours, axisLabel: { rotate: 45, fontSize: 10 } },
+    yAxis: { type: 'value', name: '万m³/h' },
+    series: [
+      {
+        name: '供水量 (万m³/h)', type: 'line', smooth: true,
+        data: supplyData,
+        lineStyle: { color: '#1890ff', width: 2 },
+        itemStyle: { color: '#1890ff' },
+        areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,[
+          { offset: 0, color: 'rgba(24,144,255,0.3)' },
+          { offset: 1, color: 'rgba(24,144,255,0.02)' }
+        ])}
+      },
+      {
+        name: '排水量 (万m³/h)', type: 'line', smooth: true,
+        data: drainData,
+        lineStyle: { color: '#52c41a', width: 2 },
+        itemStyle: { color: '#52c41a' },
+        areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,[
+          { offset: 0, color: 'rgba(82,196,26,0.25)' },
+          { offset: 1, color: 'rgba(82,196,26,0.02)' }
+        ])}
+      }
+    ]
+  };
+  chart.setOption(option);
+  window.addEventListener('resize', function() { chart.resize(); });
+})();
+
+// === 分区水质达标率饼图 ===
+(function() {
+  var chart = echarts.init(document.getElementById('pieChart'));
+  var option = {
+    tooltip: { trigger: 'item', formatter: '{b}: {c}% ({d}%)' },
+    legend: { bottom: 0, textStyle: { fontSize: 11 } },
+    series: [{
+      type: 'pie',
+      radius: ['45%', '65%'],
+      center: ['50%', '38%'],
+      avoidLabelOverlap: false,
+      itemStyle: { borderRadius: 4, borderColor: '#fff', borderWidth: 2 },
+      label: { show: true, formatter: '{b}\n{d}%', fontSize: 10 },
+      emphasis: {
+        label: { fontSize: 14, fontWeight: 'bold' }
+      },
+      data: [
+        { value: 99.2, name: '城东区' },
+        { value: 98.8, name: '高新区' },
+        { value: 97.5, name: '城北区' },
+        { value: 99.5, name: '城南区' },
+        { value: 96.3, name: '老城区' },
+      ]
+    }]
+  };
+  chart.setOption(option);
+  window.addEventListener('resize', function() { chart.resize(); });
+})();
+</script>
+
+</body>
+</html>

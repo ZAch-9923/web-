@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>智慧管网可视化 - 天津市空港经济区</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #0a1628;
+      --panel-bg: rgba(16, 30, 55, 0.95);
+      --border: rgba(255,255,255,0.08);
+      --text: #b9c8e0;
+      --text-bright: #e8f0fe;
+      --primary: #00a8ff;
+      --success: #00e676;
+      --warning: #ffab00;
+      --danger: #ff3d4f;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh; overflow: hidden;
+      display: flex;
+    }
+
+    /* ===== Sidebar ===== */
+    .sidebar {
+      width: 280px; flex-shrink: 0;
+      background: var(--panel-bg);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      z-index: 1000;
+    }
+    .sidebar-header {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-header h2 {
+      font-size: 16px; color: var(--text-bright);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .sidebar-header h2::before {
+      content: ''; display: inline-block;
+      width: 6px; height: 6px; background: var(--primary);
+      border-radius: 50%; box-shadow: 0 0 8px var(--primary);
+    }
+    .sidebar-header .subtitle { font-size: 11px; color: #6b7d99; margin-top: 4px; }
+
+    .stats-grid {
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 1px; background: var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .stat-box {
+      background: var(--panel-bg);
+      padding: 14px 16px; text-align: center;
+    }
+    .stat-box .val { font-size: 22px; font-weight: 700; color: var(--text-bright); }
+    .stat-box .val.cyan { color: #00d2ff; }
+    .stat-box .val.green { color: var(--success); }
+    .stat-box .val.orange { color: var(--warning); }
+    .stat-box .val.red { color: var(--danger); }
+    .stat-box .lbl { font-size: 11px; color: #6b7d99; margin-top: 2px; }
+
+    .pipe-list { flex: 1; overflow-y: auto; padding: 12px 16px; }
+    .pipe-list h3 {
+      font-size: 13px; color: #6b7d99; margin-bottom: 10px;
+      text-transform: uppercase; letter-spacing: 1px;
+    }
+    .pipe-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 6px; cursor: pointer;
+      font-size: 12px; margin-bottom: 4px; transition: background .2s;
+    }
+    .pipe-item:hover { background: rgba(255,255,255,0.04); }
+    .pipe-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .pipe-dot.normal { background: #00d2ff; box-shadow: 0 0 6px rgba(0,210,255,0.5); }
+    .pipe-dot.warning { background: #ffab00; box-shadow: 0 0 6px rgba(255,171,0,0.5); }
+    .pipe-dot.danger { background: #ff3d4f; box-shadow: 0 0 6px rgba(255,61,79,0.5); }
+    .pipe-info { flex: 1; }
+    .pipe-info .name { color: var(--text-bright); }
+    .pipe-info .detail { color: #6b7d99; font-size: 10px; margin-top: 2px; }
+    .pipe-status { font-size: 10px; }
+    .pipe-status.ok { color: var(--success); }
+    .pipe-status.warn { color: var(--warning); }
+    .pipe-status.err { color: var(--danger); }
+
+    /* ===== Map ===== */
+    .main { flex: 1; position: relative; }
+    #map { width: 100%; height: 100%; background: #0a1628; }
+
+    /* Dark theme for Leaflet */
+    .leaflet-container { background: #0a1628; font-family: inherit; }
+    .leaflet-control-zoom a {
+      background: rgba(16,30,55,0.9) !important;
+      color: #b9c8e0 !important;
+      border-color: rgba(255,255,255,0.1) !important;
+    }
+    .leaflet-control-attribution { display: none !important; }
+
+    /* ===== Overlays ===== */
+    .top-bar {
+      position: absolute; top: 12px; left: 16px; right: 16px;
+      display: flex; gap: 10px; z-index: 500; pointer-events: none;
+    }
+    .top-bar > * { pointer-events: auto; }
+    .top-chip {
+      background: rgba(10,22,40,0.85); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px 14px; font-size: 12px;
+      color: var(--text-bright); backdrop-filter: blur(6px);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .top-chip .dot { width: 8px; height: 8px; border-radius: 50%; }
+    .top-chip .dot.on { background: var(--success); box-shadow: 0 0 6px var(--success); }
+    .top-chip .dot.warn { background: var(--warning); box-shadow: 0 0 6px var(--warning); }
+
+    .legend-overlay {
+      position: absolute; bottom: 16px; left: 16px;
+      background: rgba(10,22,40,0.85); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 16px; font-size: 11px;
+      z-index: 500; backdrop-filter: blur(6px);
+    }
+    .legend-overlay .row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .legend-overlay .line { width: 24px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+
+    .info-overlay {
+      position: absolute; bottom: 16px; right: 16px;
+      background: rgba(10,22,40,0.85); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 16px; font-size: 11px;
+      z-index: 500; backdrop-filter: blur(6px); text-align: right;
+    }
+    .info-overlay .title { color: var(--text-bright); font-weight: 600; margin-bottom: 6px; }
+    .info-overlay .item { color: #6b7d99; line-height: 1.8; }
+
+    /* Custom Leaflet popup dark */
+    .leaflet-popup-content-wrapper {
+      background: rgba(10,22,40,0.95) !important;
+      color: #b9c8e0 !important;
+      border: 1px solid rgba(0,180,216,0.3) !important;
+      border-radius: 6px !important;
+    }
+    .leaflet-popup-tip { background: rgba(10,22,40,0.95) !important; }
+  </style>
+</head>
+<body>
+
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <h2>智慧管网系统</h2>
+      <div class="subtitle">天津市空港经济区</div>
+    </div>
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="val cyan">486<span style="font-size:11px">km</span></div>
+        <div class="lbl">管网总长度</div>
+      </div>
+      <div class="stat-box">
+        <div class="val green">98.2<span style="font-size:11px">%</span></div>
+        <div class="lbl">管网健康率</div>
+      </div>
+      <div class="stat-box">
+        <div class="val">2,156</div>
+        <div class="lbl">监测节点</div>
+      </div>
+      <div class="stat-box">
+        <div class="val red">3</div>
+        <div class="lbl">异常管段</div>
+      </div>
+    </div>
+    <div class="pipe-list">
+      <h3>重点关注管段</h3>
+      <div class="pipe-item"><div class="pipe-dot danger"></div><div class="pipe-info"><div class="name">空港东区主干管 DN800</div><div class="detail">压力异常 | 0.18MPa</div></div><span class="pipe-status err">故障</span></div>
+      <div class="pipe-item"><div class="pipe-dot warning"></div><div class="pipe-info"><div class="name">航空物流区供水管 DN500</div><div class="detail">流量偏大 | 超标12%</div></div><span class="pipe-status warn">预警</span></div>
+      <div class="pipe-item"><div class="pipe-dot warning"></div><div class="pipe-info"><div class="name">综合保税区支管 DN300</div><div class="detail">夜间最小流量异常</div></div><span class="pipe-status warn">预警</span></div>
+      <div class="pipe-item"><div class="pipe-dot normal"></div><div class="pipe-info"><div class="name">空港西区输水干管 DN1000</div><div class="detail">运行正常 | 0.42MPa</div></div><span class="pipe-status ok">正常</span></div>
+      <div class="pipe-item"><div class="pipe-dot normal"></div><div class="pipe-info"><div class="name">研发基地区供水管 DN600</div><div class="detail">运行正常 | 0.35MPa</div></div><span class="pipe-status ok">正常</span></div>
+      <div class="pipe-item"><div class="pipe-dot normal"></div><div class="pipe-info"><div class="name">商务园区供水管 DN400</div><div class="detail">运行正常 | 0.28MPa</div></div><span class="pipe-status ok">正常</span></div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div id="map"></div>
+
+    <div class="top-bar">
+      <div class="top-chip"><span class="dot on"></span>系统运行中</div>
+      <div class="top-chip"><span class="dot on"></span>SCADA 在线</div>
+      <div class="top-chip">监测点数 2,156</div>
+      <div class="top-chip"><span class="dot warn"></span>异常 3</div>
+    </div>
+
+    <div class="legend-overlay">
+      <div class="row"><span class="line" style="background:#00d2ff;"></span> 供水主管 DN≥600</div>
+      <div class="row"><span class="line" style="background:#6b8cbf;"></span> 供水支管 DN&lt;600</div>
+      <div class="row"><span class="line" style="background:#ffab00;"></span> 预警管段</div>
+      <div class="row"><span class="line" style="background:#ff3d4f;"></span> 故障管段</div>
+    </div>
+
+    <div class="info-overlay">
+      <div class="title">空港经济区供水管网</div>
+      <div class="item">覆盖面积 42 km²</div>
+      <div class="item">服务企业 1,200+ 家</div>
+      <div class="item">日供水量 8.6 万m³</div>
+    </div>
+  </div>
+
+<script>
+(function() {
+  // ============ 高德地图瓦片 ============
+  // 使用高德地图瓦片（无需 API Key 的公开瓦片服务）
+  var GaodeLayer = L.TileLayer.extend({
+    getTileUrl: function(coords) {
+      var s = ((coords.x + coords.y) % 4) + 1;
+      return 'https://webrd0' + s + '.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=' + coords.x + '&y=' + coords.y + '&z=' + coords.z;
+    }
+  });
+
+  var map = L.map('map', {
+    center: [39.125, 117.35],
+    zoom: 14,
+    minZoom: 11,
+    maxZoom: 18,
+    zoomControl: true,
+  });
+
+  new GaodeLayer().addTo(map);
+
+  // ============ 管网数据 ============
+  var geoNodes = [
+    { id: 'plant1', name: '空港水厂', lat: 39.18,  lon: 117.46 },
+    { id: 'plant2', name: '西区配水站', lat: 39.10,  lon: 117.22 },
+    { id: 'pump1',  name: '东区泵站', lat: 39.115, lon: 117.43 },
+    { id: 'pump2',  name: '南区泵站', lat: 39.065, lon: 117.32 },
+    { id: 'J0',  lat: 39.165, lon: 117.445 }, { id: 'J1',  lat: 39.17,  lon: 117.42 },
+    { id: 'J2',  lat: 39.16,  lon: 117.39 },  { id: 'J3',  lat: 39.165, lon: 117.37 },
+    { id: 'J4',  lat: 39.16,  lon: 117.34 },  { id: 'J5',  lat: 39.165, lon: 117.31 },
+    { id: 'J6',  lat: 39.15,  lon: 117.29 },  { id: 'J7',  lat: 39.14,  lon: 117.27 },
+    { id: 'J8',  lat: 39.14,  lon: 117.31 },  { id: 'J9',  lat: 39.14,  lon: 117.39 },
+    { id: 'J10', lat: 39.13,  lon: 117.37 },  { id: 'J11', lat: 39.14,  lon: 117.43 },
+    { id: 'J12', lat: 39.12,  lon: 117.40 },  { id: 'J13', lat: 39.12,  lon: 117.29 },
+    { id: 'J14', lat: 39.11,  lon: 117.27 },  { id: 'J15', lat: 39.10,  lon: 117.25 },
+    { id: 'J16', lat: 39.11,  lon: 117.32 },  { id: 'J17', lat: 39.10,  lon: 117.34 },
+    { id: 'J18', lat: 39.10,  lon: 117.38 },  { id: 'J19', lat: 39.12,  lon: 117.44 },
+    { id: 'J20', lat: 39.11,  lon: 117.46 },  { id: 'J21', lat: 39.09,  lon: 117.45 },
+    { id: 'J22', lat: 39.08,  lon: 117.40 },  { id: 'J23', lat: 39.08,  lon: 117.35 },
+    { id: 'J24', lat: 39.09,  lon: 117.29 },  { id: 'J25', lat: 39.13,  lon: 117.26 },
+  ];
+
+  var pipeDefs = [
+    { source:'plant1',target:'J0',size:4 }, { source:'J0',target:'J1',size:4 },
+    { source:'J1',target:'J2',size:4 }, { source:'J2',target:'J3',size:4 },
+    { source:'J3',target:'J4',size:4 }, { source:'J4',target:'J5',size:3 },
+    { source:'J5',target:'J6',size:3 }, { source:'J6',target:'J7',size:3 },
+    { source:'plant2',target:'J25',size:4 }, { source:'J25',target:'J7',size:3 },
+    { source:'J0',target:'J9',size:3 }, { source:'J9',target:'J10',size:3 },
+    { source:'J9',target:'J11',size:3 }, { source:'J11',target:'pump1',size:3 },
+    { source:'J10',target:'J12',size:2 }, { source:'pump1',target:'J12',size:2 },
+    { source:'J7',target:'J13',size:2 }, { source:'J13',target:'J14',size:2 },
+    { source:'J14',target:'J15',size:2 }, { source:'J15',target:'J25',size:2 },
+    { source:'J13',target:'J16',size:2 }, { source:'J16',target:'J17',size:2 },
+    { source:'pump2',target:'J17',size:3 }, { source:'J17',target:'J18',size:2 },
+    { source:'J12',target:'J18',size:2 },
+    { source:'J11',target:'J19',size:2 }, { source:'J19',target:'J20',size:2 },
+    { source:'J20',target:'J21',size:1 }, { source:'J18',target:'J22',size:1 },
+    { source:'J21',target:'J22',size:1 }, { source:'J22',target:'J23',size:1 },
+    { source:'J16',target:'J23',size:1 }, { source:'J23',target:'J24',size:1 },
+    { source:'J24',target:'J15',size:1 },
+    { source:'J4',target:'J8',size:2 }, { source:'J8',target:'J13',size:2 },
+  ];
+
+  var alertPipes = { 'J0,J9':'warn', 'J10,J12':'danger', 'J6,J7':'warn' };
+
+  function getNode(id) {
+    for (var i = 0; i < geoNodes.length; i++) {
+      if (geoNodes[i].id === id) return geoNodes[i];
+    }
+    return null;
+  }
+
+  function pipeColor(sourceId, targetId, size) {
+    var k1 = sourceId + ',' + targetId, k2 = targetId + ',' + sourceId;
+    var a = alertPipes[k1] || alertPipes[k2];
+    if (a === 'danger') return '#ff3d4f';
+    if (a === 'warn') return '#ffab00';
+    return size >= 3 ? '#00b4d8' : '#6b8cbf';
+  }
+
+  // ============ 绘制管网 ============
+  // 管段
+  pipeDefs.forEach(function(p) {
+    var from = getNode(p.source), to = getNode(p.target);
+    if (!from || !to) return;
+    var color = pipeColor(p.source, p.target, p.size);
+    var weight = p.size;
+    if (color === '#ff3d4f' || color === '#ffab00') weight = p.size + 1.5;
+    L.polyline([[from.lat, from.lon], [to.lat, to.lon]], {
+      color: color,
+      weight: weight,
+      opacity: 0.8,
+      smoothFactor: 1,
+      interactive: false,
+    }).addTo(map);
+  });
+
+  // 管网节点
+  geoNodes.forEach(function(n) {
+    if (n.id.indexOf('J') === 0) {
+      L.circleMarker([n.lat, n.lon], {
+        radius: 3,
+        fillColor: '#3a5f8a',
+        color: 'rgba(255,255,255,0.2)',
+        weight: 1,
+        fillOpacity: 0.9,
+        interactive: false,
+      }).addTo(map);
+    }
+  });
+
+  // 水厂/泵站
+  geoNodes.forEach(function(n) {
+    if (n.id.indexOf('J') !== 0) {
+      // 外层辉光
+      L.circleMarker([n.lat, n.lon], {
+        radius: 14,
+        fillColor: '#00d2ff',
+        color: 'transparent',
+        weight: 0,
+        fillOpacity: 0.15,
+        interactive: false,
+      }).addTo(map);
+
+      // 主体
+      L.circleMarker([n.lat, n.lon], {
+        radius: 8,
+        fillColor: '#00d2ff',
+        color: '#0a1628',
+        weight: 2,
+        fillOpacity: 1,
+      }).bindPopup('<b>' + n.name + '</b>').addTo(map);
+
+      // 标签
+      L.marker([n.lat, n.lon], {
+        icon: L.divIcon({
+          className: '',
+          html: '<div style="color:#e8f0fe;font-size:11px;white-space:nowrap;text-shadow:0 0 6px rgba(0,0,0,0.8);margin-left:14px;margin-top:-6px;">' + n.name + '</div>',
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        }),
+        interactive: false,
+      }).addTo(map);
+    }
+  });
+
+  // ============ 流动粒子 ============
+  var flowMarkers = [];
+  var particleCount = 20;
+
+  function createFlowMarker() {
+    var edge = pipeDefs[Math.floor(Math.random() * pipeDefs.length)];
+    var from = getNode(edge.source), to = getNode(edge.target);
+    if (!from || !to) return null;
+
+    var icon = L.divIcon({
+      className: '',
+      html: '<div style="width:8px;height:8px;border-radius:50%;background:#fff;box-shadow:0 0 10px 4px rgba(0,210,255,0.8);"></div>',
+      iconSize: [8, 8],
+      iconAnchor: [4, 4],
+    });
+
+    var startLat = from.lat + (to.lat - from.lat) * 0.05;
+    var startLon = from.lon + (to.lon - from.lon) * 0.05;
+
+    var m = L.marker([startLat, startLon], { icon: icon, interactive: false }).addTo(map);
+    return {
+      marker: m,
+      from: from,
+      to: to,
+      t: Math.random(),
+      speed: 0.002 + Math.random() * 0.006,
+    };
+  }
+
+  for (var i = 0; i < particleCount; i++) {
+    var fm = createFlowMarker();
+    if (fm) flowMarkers.push(fm);
+  }
+
+  function animateFlow() {
+    flowMarkers.forEach(function(fm) {
+      fm.t += fm.speed;
+      if (fm.t > 1) {
+        fm.t = 0;
+        var edge = pipeDefs[Math.floor(Math.random() * pipeDefs.length)];
+        fm.from = getNode(edge.source);
+        fm.to = getNode(edge.target);
+        if (!fm.from || !fm.to) { fm.t = 1; return; }
+        fm.speed = 0.002 + Math.random() * 0.006;
+      }
+      var lat = fm.from.lat + (fm.to.lat - fm.from.lat) * fm.t;
+      var lon = fm.from.lon + (fm.to.lon - fm.from.lon) * fm.t;
+      fm.marker.setLatLng([lat, lon]);
+    });
+    requestAnimationFrame(animateFlow);
+  }
+
+  requestAnimationFrame(animateFlow);
+})();
+</script>
+
+</body>
+</html>

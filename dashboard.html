@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>智慧排水管理可视化大屏 - 天津市空港经济区</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <script src="data-compact.js"></script>
+  <style>
+    :root {
+      --bg-deep: #060e18;
+      --bg-panel: rgba(10,22,40,0.88);
+      --border: rgba(0,150,255,0.1);
+      --border-active: rgba(0,150,255,0.2);
+      --text-dim: #4a6280;
+      --text: #6b8aaa;
+      --text-bright: #b8d0f0;
+      --accent: #1890ff;
+      --accent-glow: rgba(24,144,255,0.25);
+      --cyan: #00c8e0;
+      --green: #00c48c;
+      --orange: #e8990b;
+      --red: #e05050;
+      --radius: 8px;
+      --font-mono: 'SF Mono','Cascadia Code','Consolas','Microsoft YaHei',monospace;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', sans-serif;
+      background: var(--bg-deep);
+      color: var(--text);
+      height: 100vh; overflow: hidden;
+      user-select: none;
+    }
+
+    /* ===== Full-bleed Map ===== */
+    #mapContainer {
+      position: fixed; inset: 0; z-index: 1;
+      background: var(--bg-deep);
+    }
+    #mapContainer .leaflet-container { background: var(--bg-deep); font-family: inherit; }
+    .dark-tiles { filter: brightness(0.55) saturate(0.5) hue-rotate(160deg); }
+    .leaflet-control-zoom, .leaflet-control-attribution { display: none; }
+    .leaflet-tooltip {
+      background: rgba(8,18,34,0.94) !important;
+      border: 1px solid rgba(0,150,255,0.2) !important;
+      border-radius: 6px !important; color: #b8d0f0 !important;
+      font-size: 12px !important; padding: 8px 12px !important;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.6) !important; line-height: 1.6 !important;
+    }
+    .leaflet-tooltip::before { border-top-color: rgba(0,150,255,0.2) !important; }
+
+    /* ===== Top Bar ===== */
+    .top-bar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+      height: 44px;
+      background: linear-gradient(180deg, rgba(6,16,28,0.97) 0%, rgba(6,16,28,0.7) 70%, rgba(6,16,28,0) 100%);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 24px;
+      pointer-events: none;
+    }
+    .top-bar > * { pointer-events: auto; }
+    .top-title {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .top-title .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 10px var(--cyan), 0 0 20px rgba(0,200,224,0.4);
+    }
+    .top-title h1 {
+      font-size: 17px; font-weight: 600; color: #d0e0f8;
+      letter-spacing: 3px; font-family: var(--font-mono);
+    }
+    .top-title .sub {
+      font-size: 11px; color: var(--text-dim); letter-spacing: 1px;
+      margin-left: 8px; padding-left: 12px;
+      border-left: 1px solid rgba(255,255,255,0.1);
+    }
+    .top-info {
+      display: flex; align-items: center; gap: 18px; font-size: 12px;
+    }
+    .top-info .live {
+      color: var(--green); display: flex; align-items: center; gap: 5px;
+    }
+    .top-info .live::before {
+      content: ''; width: 6px; height: 6px; background: var(--green);
+      border-radius: 50%; box-shadow: 0 0 6px var(--green);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+    .top-time { color: var(--text-dim); }
+
+    /* ===== Glass Panels ===== */
+    .glass {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    /* ===== Left Floating Panel ===== */
+    .left-overlay {
+      position: fixed; left: 16px; top: 60px; bottom: 20px; z-index: 10;
+      width: 268px; display: flex; flex-direction: column; gap: 12px;
+      pointer-events: none;
+    }
+    .left-overlay > * { pointer-events: auto; }
+
+    /* Stats row */
+    .stats-inline {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    }
+    .stat-badge {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px; text-align: center;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: border-color .3s, box-shadow .3s;
+    }
+    .stat-badge:hover {
+      border-color: var(--border-active);
+      box-shadow: 0 0 20px rgba(0,120,220,0.06);
+    }
+    .stat-badge .val {
+      font-size: 26px; font-weight: 700; line-height: 1.15;
+      font-family: var(--font-mono); letter-spacing: -1px;
+    }
+    .stat-badge .val.c0 { color: var(--accent); }
+    .stat-badge .val.c1 { color: var(--cyan); }
+    .stat-badge .val.c2 { color: var(--orange); }
+    .stat-badge .val.c3 { color: var(--green); }
+    .stat-badge .lbl { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+    .stat-badge .unit { font-size: 13px; font-weight: 400; }
+
+    /* Pump list */
+    .pump-panel {
+      flex: 1; overflow-y: auto; min-height: 0;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      padding: 12px;
+    }
+    .pump-panel .sec-title {
+      font-size: 12px; font-weight: 600; color: var(--text-bright);
+      margin-bottom: 10px; padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .sec-title::before {
+      content: ''; width: 3px; height: 12px;
+      background: var(--accent); border-radius: 2px;
+      box-shadow: 0 0 6px var(--accent-glow);
+    }
+    .pump-item {
+      padding: 9px 10px; border-radius: 6px; cursor: pointer;
+      font-size: 11px; transition: all .2s;
+      border: 1px solid transparent;
+      margin-bottom: 4px;
+    }
+    .pump-item:hover {
+      background: rgba(24,144,255,0.06);
+      border-color: rgba(24,144,255,0.15);
+    }
+    .pump-item .pn { color: var(--text-bright); font-weight: 600; margin-bottom: 1px; }
+    .pump-item .pm { color: var(--text-dim); font-size: 10px; }
+
+    /* ===== Right Floating Panel ===== */
+    .right-overlay {
+      position: fixed; right: 16px; top: 60px; bottom: 20px; z-index: 10;
+      width: 280px; display: flex; flex-direction: column; gap: 12px;
+      pointer-events: none;
+    }
+    .right-overlay > * { pointer-events: auto; }
+    .chart-panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      padding: 10px;
+      flex: 1; min-height: 0; display: flex; flex-direction: column;
+    }
+    .chart-panel .sec-title {
+      font-size: 12px; font-weight: 600; color: var(--text-bright);
+      margin-bottom: 4px; padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+    }
+    .chart-panel .sec-title::before {
+      content: ''; width: 3px; height: 12px;
+      background: var(--accent); border-radius: 2px;
+      box-shadow: 0 0 6px var(--accent-glow);
+    }
+    .chart-inner { flex: 1; min-height: 0; }
+
+    /* ===== Bottom Legend ===== */
+    .bottom-legend {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
+      display: flex; gap: 20px; align-items: center;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 20px; padding: 8px 22px;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    .bottom-legend .leg-item {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 11px; color: var(--text-dim);
+    }
+    .leg-line { width: 20px; height: 2.5px; border-radius: 2px; }
+    .leg-dot { width: 6px; height: 6px; border-radius: 50%; }
+    .leg-rect { width: 9px; height: 9px; border-radius: 2px; }
+
+    /* ===== Map Controls ===== */
+    .map-ctrls {
+      position: fixed; right: 308px; top: 68px; z-index: 10;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .map-ctrl-btn {
+      width: 28px; height: 28px; background: var(--bg-panel);
+      border: 1px solid var(--border); border-radius: 6px;
+      color: var(--text-bright); font-size: 16px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all .15s;
+    }
+    .map-ctrl-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* ===== Scrollbar ===== */
+    ::-webkit-scrollbar { width: 3px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.05); border-radius: 3px; }
+
+    /* ===== Loading ===== */
+    .loading-overlay {
+      position: fixed; inset: 0; background: var(--bg-deep); z-index: 9999;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    }
+    .loading-ring {
+      width: 36px; height: 36px; border: 2px solid rgba(24,144,255,0.1);
+      border-top-color: var(--accent); border-radius: 50%;
+      animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text { color: var(--text-dim); font-size: 13px; letter-spacing: 1px; }
+  </style>
+</head>
+<body>
+
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="loading-ring"></div>
+  <div class="loading-text">管网数据加载中</div>
+</div>
+
+<!-- Map -->
+<div id="mapContainer"></div>
+
+<!-- Top Bar -->
+<div class="top-bar">
+  <div class="top-title">
+    <span class="dot"></span>
+    <h1>智慧排水管理可视化大屏</h1>
+    <span class="sub">天津市空港经济区</span>
+  </div>
+  <div class="top-info">
+    <span class="live">系统运行中</span>
+    <span class="top-time" id="headerTime"></span>
+  </div>
+</div>
+
+<!-- Left Overlay -->
+<div class="left-overlay">
+  <div class="stats-inline">
+    <div class="stat-badge">
+      <div class="val c0" id="statWells">-</div>
+      <div class="lbl">雨水检查井</div>
+    </div>
+    <div class="stat-badge">
+      <div class="val c1" id="statPipes">-</div>
+      <div class="lbl">雨水管线</div>
+    </div>
+    <div class="stat-badge">
+      <div class="val c2" id="statStations">-</div>
+      <div class="lbl">雨水泵站</div>
+    </div>
+    <div class="stat-badge">
+      <div class="val c3" id="statLen">-</div>
+      <div class="lbl">管网总长</div>
+    </div>
+  </div>
+  <div class="pump-panel">
+    <div class="sec-title">雨水泵站</div>
+    <div id="pumpList"><div style="color:var(--text-dim);font-size:11px;text-align:center;padding:16px;">加载中...</div></div>
+  </div>
+</div>
+
+<!-- Right Overlay -->
+<div class="right-overlay">
+  <div class="chart-panel">
+    <div class="sec-title">管径分布</div>
+    <div class="chart-inner" id="chartDiameter"></div>
+  </div>
+  <div class="chart-panel">
+    <div class="sec-title">检查井深度分布</div>
+    <div class="chart-inner" id="chartDepth"></div>
+  </div>
+  <div class="chart-panel">
+    <div class="sec-title">管线材质</div>
+    <div class="chart-inner" id="chartMaterial"></div>
+  </div>
+</div>
+
+<!-- Map Controls -->
+<div class="map-ctrls">
+  <button class="map-ctrl-btn" id="btnZoomIn" title="放大">+</button>
+  <button class="map-ctrl-btn" id="btnZoomOut" title="缩小">−</button>
+  <button class="map-ctrl-btn" id="btnReset" title="复位">⟲</button>
+</div>
+
+<!-- Bottom Legend -->
+<div class="bottom-legend">
+  <div class="leg-item"><span class="leg-line" style="background:#00c48c;"></span> 小管径</div>
+  <div class="leg-item"><span class="leg-line" style="background:#e8990b;"></span> 中管径</div>
+  <div class="leg-item"><span class="leg-line" style="background:#e06020;"></span> 大管径</div>
+  <div class="leg-item"><span class="leg-rect" style="background:rgba(224,80,80,0.5);border:1px solid #e05050;"></span> 雨水泵站</div>
+</div>
+
+<script>
+// ===================== Compact Data Access =====================
+var D = window.__DRAINAGE__;
+var wellsData = D.wells;
+var pipesData = D.pipes;
+var stationsData = D.stations;
+
+// ===================== Coordinate Transform (inline Gauss-Kruger inverse) =====================
+// Source: Beijing 1954 / Gauss-Kruger, Target: WGS84
+
+var KRASS_A = 6378245.0, KRASS_F = 1/298.3;
+var KRASS_E2 = 2*KRASS_F - KRASS_F*KRASS_F;
+var KRASS_EP2 = KRASS_E2/(1-KRASS_E2);
+var WGS84_A = 6378137.0, WGS84_F = 1/298.257223563;
+var E1 = (1-Math.sqrt(1-KRASS_E2))/(1+Math.sqrt(1-KRASS_E2));
+var M0 = 1 - KRASS_E2/4 - 3*KRASS_E2*KRASS_E2/64 - 5*KRASS_E2*KRASS_E2*KRASS_E2/256;
+var A_M = KRASS_A * M0;
+var DX = 15.8, DY = -154.4, DZ = -82.3;
+var DA = WGS84_A - KRASS_A, DF = WGS84_F - KRASS_F;
+var LON0 = 117.1967846 * Math.PI/180;
+var X0 = 100000, Y0 = -4032495.0873;
+
+function inverseTM(x, y) {
+  var M = y - Y0, mu = M/A_M;
+  var s2=Math.sin(2*mu), s4=Math.sin(4*mu), s6=Math.sin(6*mu), s8=Math.sin(8*mu);
+  var phi1 = mu + (1.5*E1 - 27*E1*E1*E1/32)*s2
+                + (21*E1*E1/16 - 55*E1*E1*E1*E1/32)*s4
+                + (151*E1*E1*E1/96)*s6 + (1097*E1*E1*E1*E1/512)*s8;
+  var sp=Math.sin(phi1), cp=Math.cos(phi1), tp=Math.tan(phi1);
+  var T1=tp*tp, C1=KRASS_EP2*cp*cp, s2p=sp*sp;
+  var nu1=KRASS_A/Math.sqrt(1-KRASS_E2*s2p);
+  var rho1=KRASS_A*(1-KRASS_E2)/Math.pow(1-KRASS_E2*s2p, 1.5);
+  var D=(x-X0)/nu1, D2=D*D, D3=D2*D, D4=D3*D, D5=D4*D, D6=D5*D;
+  var lat = phi1 - (nu1*tp/rho1)*(
+    D2/2 - D4/24*(5+3*T1+10*C1-4*C1*C1-9*KRASS_EP2)
+         + D6/720*(61+90*T1+298*C1+45*T1*T1-252*KRASS_EP2-3*C1*C1)
+  );
+  var lon = LON0 + (D - D3/6*(1+2*T1+C1)
+                      + D5/120*(5-2*C1+28*T1-3*C1*C1+8*KRASS_EP2+24*T1*T1))/cp;
+  return {lat:lat, lon:lon};
+}
+
+function datumShift(bj) {
+  var sl=Math.sin(bj.lat), cl=Math.cos(bj.lat), slo=Math.sin(bj.lon), clo=Math.cos(bj.lon);
+  var s2l=Math.sin(2*bj.lat), s1s=Math.sin(Math.PI/180/3600);
+  var s2=sl*sl, nu=KRASS_A/Math.sqrt(1-KRASS_E2*s2), rho=KRASS_A*(1-KRASS_E2)/Math.pow(1-KRASS_E2*s2,1.5);
+  var dLat = (-DX*sl*clo - DY*sl*slo + DZ*cl + (KRASS_A*DF+KRASS_F*DA)*s2l)/(rho*s1s);
+  var dLon = (-DX*slo + DY*clo)/(nu*cl*s1s);
+  return {lat: bj.lat + dLat*Math.PI/180/3600, lon: bj.lon + dLon*Math.PI/180/3600};
+}
+
+var coordCache = {};
+function ck(x,y) { return Math.round(x*100)/100 + ',' + Math.round(y*100)/100; }
+
+function toLngLat(x, y) {
+  var key = ck(x,y);
+  if (coordCache[key]) return coordCache[key];
+  var bj = inverseTM(x,y);
+  var wgs = datumShift(bj);
+  var r = [wgs.lat*180/Math.PI, wgs.lon*180/Math.PI];
+  coordCache[key] = r;
+  return r;
+}
+
+function coordsToLatLngs(coords) {
+  var r = [];
+  for (var i=0; i<coords.length; i++) r.push(toLngLat(coords[i][0], coords[i][1]));
+  return r;
+}
+
+// ===================== Leaflet Map =====================
+var mapEl = document.getElementById('mapContainer');
+mapEl.style.width = '100vw'; mapEl.style.height = '100vh';
+
+var cx=0, cy=0;
+for (var i=0; i<wellsData.length; i++) { cx+=wellsData[i][0]; cy+=wellsData[i][1]; }
+cx/=wellsData.length; cy/=wellsData.length;
+var pcx=0, pcy=0, pcnt=0;
+for (var i=0; i<pipesData.length; i++) {
+  var c=pipesData[i][0]; if(c.length>0){pcx+=c[0][0];pcy+=c[0][1];pcnt++;}
+}
+cx=(cx+pcx)/2; cy=(cy+pcy)/2;
+
+var mapCenter = toLngLat(cx, cy);
+var map = L.map(mapEl, {
+  center: mapCenter, zoom: 14,
+  zoomControl: false, attributionControl: false,
+  renderer: L.canvas({tolerance: 5}),
+  minZoom: 11, maxZoom: 18,
+});
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  subdomains: 'abcd', maxZoom: 19, className: 'dark-tiles',
+}).addTo(map);
+
+// ===== Pipelines =====
+var pipeStyle = {
+  s:{color:'#00c48c',weight:1.8,opacity:.55},
+  m:{color:'#e8990b',weight:2.2,opacity:.6},
+  l:{color:'#e06020',weight:2.8,opacity:.65},
+  x:{color:'#e05050',weight:3.2,opacity:.7}
+};
+function getPS(diam) {
+  var d=parseInt(diam)||300;
+  if(d<500)return pipeStyle.s; if(d<1000)return pipeStyle.m;
+  if(d<1500)return pipeStyle.l; return pipeStyle.x;
+}
+var pipeGroups = {s:[],m:[],l:[],x:[]};
+for (var i=0; i<pipesData.length; i++) {
+  var p=pipesData[i], coords=p[0]; if(coords.length<2)continue;
+  var d=parseInt(p[1])||300, g;
+  if(d<500)g='s';else if(d<1000)g='m';else if(d<1500)g='l';else g='x';
+  pipeGroups[g].push({ll:coordsToLatLngs(coords), idx:i});
+}
+for (var key in pipeGroups) {
+  var grp=pipeGroups[key], st=pipeStyle[key];
+  if(!grp.length)continue;
+  var fg=L.featureGroup();
+  for(var j=0;j<grp.length;j++){
+    (function(item){
+      var poly=L.polyline(item.ll,{color:st.color,weight:st.weight,opacity:st.opacity,interactive:true,idx:item.idx});
+      poly.bindTooltip('',{sticky:true,direction:'top'});
+      poly.on('mouseover',function(e){
+        var pp=pipesData[this.options.idx];
+        var len=(parseFloat(pp[3])*1000).toFixed(1);
+        this.setStyle({weight:st.weight+2.5,opacity:1});
+        this.openTooltip(e.latlng);
+        this.getTooltip().setContent('<strong>雨水管线</strong><br>编号: '+(pp[4]||'-')+'<br>管径: '+(pp[1]||'-')+'mm<br>材质: '+(pp[2]||'-')+'<br>长度: '+len+'m');
+      });
+      poly.on('mouseout',function(){this.setStyle({weight:st.weight,opacity:st.opacity});this.closeTooltip();});
+      fg.addLayer(poly);
+    })(grp[j]);
+  }
+  fg.addTo(map);
+}
+
+// ===== Wells (hidden by default) =====
+var SHOW_WELLS = false;
+if (SHOW_WELLS) {
+  for (var i=0; i<wellsData.length; i++) {
+    (function(idx){
+      var w=wellsData[idx], depth=w[2]-w[3];
+      var color=isNaN(depth)?'#1890ff':depth>4?'#e05050':depth>2.5?'#e8990b':'#1890ff';
+      var m=L.circleMarker(toLngLat(w[0],w[1]),{radius:3,fillColor:color,color:'rgba(255,255,255,0.1)',weight:0.5,fillOpacity:.6,interactive:true,idx:idx});
+      m.bindTooltip('',{direction:'top'});
+      m.on('mouseover',function(){
+        var ww=wellsData[this.options.idx], d=(ww[2]-ww[3]).toFixed(2);
+        this.setRadius(5);this.setStyle({fillOpacity:1,weight:1.5,color:'#fff'});
+        this.openTooltip();
+        this.getTooltip().setContent('<strong>检查井</strong><br>编号: '+(ww[5]||'-')+'<br>地面高程: '+(ww[2]||'-')+'m<br>井底高程: '+(ww[3]||'-')+'m<br>井深: '+d+'m<br>材质: '+(ww[4]||'-'));
+      });
+      m.on('mouseout',function(){this.setRadius(3);this.setStyle({fillOpacity:.6,weight:.5,color:'rgba(255,255,255,0.1)'});this.closeTooltip();});
+      m.addTo(map);
+    })(i);
+  }
+}
+
+// ===== Pump Stations =====
+for (var i=0; i<stationsData.length; i++) {
+  (function(idx){
+    var ring=stationsData[idx][0], ll=coordsToLatLngs(ring);
+    var poly=L.polygon(ll,{color:'#e05050',weight:1.8,fillColor:'#e05050',fillOpacity:.2,interactive:true,idx:idx});
+    var scx=0,scy=0;
+    for(var j=0;j<ring.length;j++){scx+=ring[j][0];scy+=ring[j][1];}
+    scx/=ring.length;scy/=ring.length;
+    var lbl=L.marker(toLngLat(scx,scy),{icon:L.divIcon({className:'',html:'<div style="color:#fff;font-size:10px;font-weight:600;text-shadow:0 0 8px rgba(0,0,0,0.9);white-space:nowrap;transform:translate(-50%,-50%);">'+(stationsData[idx][1]||'泵站')+'</div>',iconSize:[0,0]}),interactive:false});
+    poly.bindTooltip('',{sticky:true});
+    poly.on('mouseover',function(){
+      var s=stationsData[this.options.idx];
+      this.setStyle({fillOpacity:.4,weight:3});
+      this.openTooltip();
+      this.getTooltip().setContent('<strong>'+(s[1]||'雨水泵站')+'</strong><br>分区: '+(s[2]||'-')+'<br>规模: '+(s[3]||'-'));
+    });
+    poly.on('mouseout',function(){this.setStyle({fillOpacity:.2,weight:1.8});this.closeTooltip();});
+    poly.addTo(map);lbl.addTo(map);
+  })(i);
+}
+
+// ===== Controls =====
+document.getElementById('btnZoomIn').addEventListener('click',function(){map.zoomIn();});
+document.getElementById('btnZoomOut').addEventListener('click',function(){map.zoomOut();});
+document.getElementById('btnReset').addEventListener('click',function(){map.flyTo(mapCenter,14,{duration:.6});});
+
+// ===== Stats =====
+(function(){
+  var wc=wellsData.length, pc=pipesData.length, sc=stationsData.length;
+  var tl=0; for(var i=0;i<pipesData.length;i++)tl+=pipesData[i][3]||0;
+  document.getElementById('statWells').textContent=wc.toLocaleString();
+  document.getElementById('statPipes').textContent=pc.toLocaleString();
+  document.getElementById('statStations').textContent=sc;
+  document.getElementById('statLen').innerHTML=(tl/1000).toFixed(1)+'<span class="unit">km</span>';
+
+  var listEl=document.getElementById('pumpList'), html='';
+  for(var i=0;i<stationsData.length;i++){
+    var s=stationsData[i];
+    html+='<div class="pump-item" data-idx="'+i+'"><div class="pn">'+(s[1]||'雨水泵站')+'</div><div class="pm">分区: '+(s[2]||'-')+' | '+(s[3]||'-')+'</div></div>';
+  }
+  listEl.innerHTML=html;
+  listEl.querySelectorAll('.pump-item').forEach(function(el){
+    el.addEventListener('click',function(){
+      var idx=parseInt(this.dataset.idx), ring=stationsData[idx][0];
+      var scx=0,scy=0;
+      for(var j=0;j<ring.length;j++){scx+=ring[j][0];scy+=ring[j][1];}
+      scx/=ring.length;scy/=ring.length;
+      map.flyTo(toLngLat(scx,scy),16,{duration:.8});
+    });
+  });
+})();
+
+// ===== Charts =====
+(function(){
+  // Diameter pie
+  var dm={};
+  for(var i=0;i<pipesData.length;i++){var d=pipesData[i][1]||'未知';dm[d]=(dm[d]||0)+1;}
+  var dd=Object.entries(dm).filter(function(e){return e[0]!=='未知'}).sort(function(a,b){return parseInt(a[0])-parseInt(b[0]);}).map(function(e){return{name:e[0]+'mm',value:e[1]};});
+  var dc=echarts.init(document.getElementById('chartDiameter'));
+  dc.setOption({
+    tooltip:{trigger:'item',formatter:'{b}: {c} 条 ({d}%)'},
+    series:[{type:'pie',radius:['52%','80%'],center:['50%','52%'],
+      itemStyle:{borderRadius:2,borderColor:'rgba(10,22,40,0.9)',borderWidth:2},
+      label:{color:'#6b8aaa',fontSize:10,formatter:'{b}\n{d}%'},data:dd}],
+  });
+
+  // Depth bar
+  var depths=[];
+  for(var i=0;i<wellsData.length;i++){var d=wellsData[i][2]-wellsData[i][3];if(!isNaN(d)&&d>0&&d<12)depths.push(d);}
+  var bins=[0,1,2,3,4,5,6,8,12], hd=[];
+  for(var i=0;i<bins.length-1;i++){var lo=bins[i],hi=bins[i+1];hd.push({name:lo+'-'+hi+'m',value:depths.filter(function(d){return d>=lo&&d<hi;}).length});}
+  var depthChart=echarts.init(document.getElementById('chartDepth'));
+  depthChart.setOption({
+    tooltip:{trigger:'axis'},
+    grid:{left:38,right:10,top:8,bottom:24},
+    xAxis:{type:'category',data:hd.map(function(d){return d.name;}),axisLabel:{color:'#4a6280',fontSize:9,rotate:30},axisLine:{lineStyle:{color:'rgba(0,150,255,0.1)'}},axisTick:{show:false}},
+    yAxis:{type:'value',name:'',axisLabel:{color:'#4a6280',fontSize:9},splitLine:{lineStyle:{color:'rgba(0,150,255,0.04)'}}},
+    series:[{type:'bar',data:hd.map(function(d){return d.value;}),
+      itemStyle:{borderRadius:[3,3,0,0],color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'#1890ff'},{offset:1,color:'rgba(24,144,255,0.1)'}])},
+      barWidth:'50%'}],
+  });
+
+  // Material pie
+  var mm={};
+  for(var i=0;i<pipesData.length;i++){var m=pipesData[i][2]||'未知';mm[m]=(mm[m]||0)+1;}
+  var md=Object.entries(mm).map(function(e){return{name:e[0],value:e[1]};});
+  var mc=echarts.init(document.getElementById('chartMaterial'));
+  mc.setOption({
+    tooltip:{trigger:'item',formatter:'{b}: {c} 条 ({d}%)'},
+    series:[{type:'pie',radius:['52%','80%'],center:['50%','52%'],
+      itemStyle:{borderRadius:2,borderColor:'rgba(10,22,40,0.9)',borderWidth:2},
+      label:{color:'#6b8aaa',fontSize:10,formatter:'{b}\n{d}%'},data:md}],
+  });
+
+  window.addEventListener('resize',function(){dc.resize();depthChart.resize();mc.resize();});
+})();
+
+// ===== Init =====
+function updateClock(){
+  var now=new Date();
+  document.getElementById('headerTime').textContent=
+    now.toLocaleDateString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',weekday:'short'})+
+    ' '+now.toLocaleTimeString('zh-CN',{hour12:false});
+}
+updateClock();setInterval(updateClock,10000);
+setTimeout(function(){map.invalidateSize();},200);
+document.getElementById('loadingOverlay').style.display='none';
+</script>
+
+</body>
+</html>

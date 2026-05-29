@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>番茄闹钟</title>
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#1a1a2e">
+  <style>
+    :root {
+      --bg: #1a1a2e;
+      --card: #16213e;
+      --work: #e94560;
+      --break: #0f9b8e;
+      --text: #eee;
+      --sub: #a0a0b8;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      -webkit-user-select: none;
+      overflow: hidden;
+    }
+
+    .container {
+      text-align: center;
+      width: 380px;
+      padding: 20px;
+    }
+
+    /* ---- Mode Tabs ---- */
+    .tabs {
+      display: flex;
+      background: var(--card);
+      border-radius: 12px;
+      padding: 4px;
+      margin-bottom: 32px;
+    }
+    .tab {
+      flex: 1;
+      padding: 10px 0;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--sub);
+      transition: all .25s;
+      border: none;
+      background: transparent;
+      font-family: inherit;
+    }
+    .tab.active { background: var(--work); color: #fff; font-weight: 600; }
+
+    /* ---- Timer Ring ---- */
+    .ring-wrap {
+      position: relative;
+      width: 280px; height: 280px;
+      margin: 0 auto 28px;
+    }
+    svg { display: block; }
+    .ring-bg { fill: none; stroke: var(--card); stroke-width: 8; }
+    .ring-fg {
+      fill: none; stroke: var(--work); stroke-width: 8;
+      stroke-linecap: round;
+      transform: rotate(-90deg); transform-origin: center;
+      transition: stroke-dashoffset 1s linear;
+    }
+    .ring-fg.mode-break { stroke: var(--break); }
+
+    .timer-display {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+    }
+    .timer-time {
+      font-size: 64px; font-weight: 700;
+      letter-spacing: 2px; line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .timer-label {
+      font-size: 13px; color: var(--sub); margin-top: 6px;
+    }
+
+    /* ---- Controls ---- */
+    .controls {
+      display: flex; align-items: center; justify-content: center;
+      gap: 16px; margin-bottom: 28px;
+    }
+    .btn {
+      border: none; cursor: pointer;
+      font-family: inherit; transition: all .2s;
+    }
+    .btn-main {
+      width: 56px; height: 56px; border-radius: 50%;
+      background: var(--work); color: #fff;
+      font-size: 22px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 6px 20px rgba(233,69,96,0.35);
+    }
+    .btn-main:hover { transform: scale(1.05); box-shadow: 0 8px 28px rgba(233,69,96,0.5); }
+    .btn-main.paused { background: var(--break); box-shadow: 0 6px 20px rgba(15,155,142,0.35); }
+
+    .btn-side {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: var(--card); color: var(--sub);
+      font-size: 16px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .btn-side:hover { background: #1e2d4a; color: #fff; }
+
+    /* ---- Session Dots ---- */
+    .sessions {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .session-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--card); transition: all .3s;
+    }
+    .session-dot.done { background: var(--work); box-shadow: 0 0 6px rgba(233,69,96,0.4); }
+
+    /* ---- Toast ---- */
+    .toast {
+      position: fixed; top: 24px; left: 50%; transform: translateX(-50%);
+      background: var(--card); color: #fff;
+      padding: 12px 28px; border-radius: 8px;
+      font-size: 14px; opacity: 0; transition: opacity .3s;
+      pointer-events: none; z-index: 100;
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <!-- Mode Tabs -->
+    <div class="tabs">
+      <button class="tab active" data-mode="work">专注 25分钟</button>
+      <button class="tab" data-mode="short">短休 5分钟</button>
+      <button class="tab" data-mode="long">长休 15分钟</button>
+    </div>
+
+    <!-- Timer Ring -->
+    <div class="ring-wrap">
+      <svg width="280" height="280" viewBox="0 0 280 280">
+        <circle class="ring-bg" cx="140" cy="140" r="124"/>
+        <circle class="ring-fg" id="ringFg" cx="140" cy="140" r="124"
+                stroke-dasharray="779.1" stroke-dashoffset="0"/>
+      </svg>
+      <div class="timer-display">
+        <div class="timer-time" id="timerDisplay">25:00</div>
+        <div class="timer-label" id="timerLabel">准备开始</div>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <button class="btn btn-side" id="btnReset" title="重置 (R)">&#x21BA;</button>
+      <button class="btn btn-main" id="btnToggle" title="开始/暂停 (空格)">&#x25B6;</button>
+      <button class="btn btn-side" id="btnSkip" title="跳过 (→)">&#x23ED;</button>
+    </div>
+
+    <!-- Session Counter -->
+    <div class="sessions" id="sessionDots">
+      <div class="session-dot"></div>
+      <div class="session-dot"></div>
+      <div class="session-dot"></div>
+      <div class="session-dot"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+(function() {
+  // ===== PWA: register service worker =====
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(function(){});
+  }
+
+  var MODES = {
+    work:  { name: '专注', minutes: 25, color: '#e94560' },
+    short: { name: '短休', minutes: 5,  color: '#0f9b8e' },
+    long:  { name: '长休', minutes: 15, color: '#0f9b8e' },
+  };
+
+  var CIRCUMFERENCE = 2 * Math.PI * 124;
+  var state = {
+    mode: 'work',
+    totalSeconds: MODES.work.minutes * 60,
+    remaining: MODES.work.minutes * 60,
+    running: false,
+    sessions: 0,
+  };
+
+  var timerDisplay = document.getElementById('timerDisplay');
+  var timerLabel = document.getElementById('timerLabel');
+  var ringFg = document.getElementById('ringFg');
+  var btnToggle = document.getElementById('btnToggle');
+  var sessionDots = document.getElementById('sessionDots');
+  var toast = document.getElementById('toast');
+  var tabs = document.querySelectorAll('.tab');
+  var intervalId = null;
+
+  // Audio context for tick sound (no external file needed)
+  var audioCtx = null;
+  function initAudio() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+
+  function playBeep(freq, dur) {
+    if (!audioCtx) return;
+    var osc = audioCtx.createOscillator();
+    var gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur);
+  }
+
+  function playFinishSound() {
+    initAudio();
+    playBeep(880, 0.15);
+    setTimeout(function() { playBeep(1100, 0.2); }, 200);
+    setTimeout(function() { playBeep(1320, 0.3); }, 400);
+  }
+
+  // ===== Mode Switch =====
+  tabs.forEach(function(tab) {
+    tab.addEventListener('click', function() {
+      if (state.mode === tab.dataset.mode && state.running) return;
+      switchMode(tab.dataset.mode);
+    });
+  });
+
+  function switchMode(mode) {
+    pause();
+    state.mode = mode;
+    state.totalSeconds = MODES[mode].minutes * 60;
+    state.remaining = state.totalSeconds;
+    tabs.forEach(function(t) { t.classList.toggle('active', t.dataset.mode === mode); });
+    ringFg.classList.toggle('mode-break', mode !== 'work');
+    updateDisplay();
+    updateRing(true);
+    timerLabel.textContent = MODES[mode].name;
+    btnToggle.innerHTML = '&#x25B6;';
+    btnToggle.classList.remove('paused');
+  }
+
+  // ===== Display =====
+  function updateDisplay() {
+    var m = Math.floor(state.remaining / 60);
+    var s = state.remaining % 60;
+    timerDisplay.textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    document.title = timerDisplay.textContent + ' - 番茄闹钟';
+  }
+
+  function updateRing(instant) {
+    var offset = CIRCUMFERENCE * (1 - state.remaining / state.totalSeconds);
+    if (instant) {
+      ringFg.style.transition = 'none';
+      ringFg.style.strokeDashoffset = offset;
+      ringFg.offsetHeight;
+      ringFg.style.transition = 'stroke-dashoffset 1s linear';
+    } else {
+      ringFg.style.strokeDashoffset = offset;
+    }
+  }
+
+  // ===== Timer =====
+  function tick() {
+    if (!state.running) return;
+    state.remaining--;
+    updateDisplay();
+    updateRing(false);
+
+    // Tick in last 5 seconds
+    if (state.remaining <= 5 && state.remaining > 0) {
+      initAudio(); playBeep(660, 0.06);
+    }
+
+    if (state.remaining <= 0) complete();
+  }
+
+  function start() {
+    if (state.remaining <= 0) {
+      state.remaining = state.totalSeconds;
+      updateRing(true);
+    }
+    initAudio();
+    state.running = true;
+    ringFg.style.transition = 'stroke-dashoffset 1s linear';
+    btnToggle.innerHTML = '&#x23F8;';
+    btnToggle.classList.add('paused');
+    timerLabel.textContent = '进行中';
+    intervalId = setInterval(tick, 1000);
+  }
+
+  function pause() {
+    state.running = false;
+    clearInterval(intervalId);
+    intervalId = null;
+    btnToggle.innerHTML = '&#x25B6;';
+    btnToggle.classList.remove('paused');
+    timerLabel.textContent = state.remaining === state.totalSeconds ? '准备开始' : '已暂停';
+  }
+
+  function reset() {
+    pause();
+    state.remaining = state.totalSeconds;
+    updateDisplay();
+    updateRing(true);
+    timerLabel.textContent = '准备开始';
+  }
+
+  function skip() {
+    state.remaining = 0;
+    pause();
+    updateDisplay();
+    updateRing(true);
+    complete();
+  }
+
+  function complete() {
+    pause();
+    state.remaining = 0;
+    updateDisplay();
+    updateRing(true);
+    playFinishSound();
+
+    if (state.mode === 'work') {
+      state.sessions++;
+      updateSessions();
+      showToast('专注完成！休息一下吧');
+    } else {
+      showToast(state.mode === 'short' ? '短休结束，继续加油！' : '长休结束，准备下一轮！');
+    }
+
+    if (state.mode === 'work') {
+      var next = (state.sessions % 4 === 0) ? 'long' : 'short';
+      setTimeout(function() { switchMode(next); }, 1500);
+    }
+  }
+
+  function updateSessions() {
+    var dots = sessionDots.querySelectorAll('.session-dot');
+    dots.forEach(function(d, i) { d.classList.toggle('done', i < state.sessions % 4); });
+    if (state.sessions > 0 && state.sessions % 4 === 0) {
+      setTimeout(function() { dots.forEach(function(d) { d.classList.remove('done'); }); }, 400);
+    }
+  }
+
+  // ===== Toast =====
+  var toastTimer = null;
+  function showToast(msg) {
+    if (toastTimer) clearTimeout(toastTimer);
+    toast.textContent = msg;
+    toast.classList.add('show');
+    toastTimer = setTimeout(function() { toast.classList.remove('show'); }, 2200);
+  }
+
+  // ===== Button Events =====
+  btnToggle.addEventListener('click', function() {
+    if (state.running) pause(); else start();
+  });
+  document.getElementById('btnReset').addEventListener('click', reset);
+  document.getElementById('btnSkip').addEventListener('click', skip);
+
+  // ===== Keyboard Shortcuts =====
+  document.addEventListener('keydown', function(e) {
+    if (e.code === 'Space') { e.preventDefault(); btnToggle.click(); return; }
+    if (e.code === 'KeyR') { reset(); return; }
+    if (e.code === 'ArrowRight') { skip(); return; }
+    if (e.code === 'Digit1') { switchMode('work'); return; }
+    if (e.code === 'Digit2') { switchMode('short'); return; }
+    if (e.code === 'Digit3') { switchMode('long'); return; }
+  });
+
+  // ===== Init =====
+  updateDisplay();
+  updateRing(true);
+})();
+</script>
+</body>
+</html>

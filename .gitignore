@@ -1,0 +1,12 @@
+node_modules/
+.DS_Store
+*.log
+.env
+*.ps1
+resize-img.ps1
+resize2.ps1
+install-gh.ps1
+install-gh2.ps1
+894-reference.jpg
+894-ref.png
+*.gz
